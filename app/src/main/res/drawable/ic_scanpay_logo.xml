@@ -1,0 +1,48 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Rounded blue background for legacy API 24-25 & splash -->
+    <path
+        android:fillColor="#163832"
+        android:pathData="M24,0 L84,0 Q108,0 108,24 L108,84 Q108,108 84,108 L24,108 Q0,108 0,84 L0,24 Q0,0 24,0 Z" />
+
+    <!-- Scanner Corner Brackets -->
+    <path
+        android:pathData="M26,39 L26,29 Q26,26 29,26 L39,26"
+        android:strokeWidth="5.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M69,26 L79,26 Q82,26 82,29 L82,39"
+        android:strokeWidth="5.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M26,69 L26,79 Q26,82 29,82 L39,82"
+        android:strokeWidth="5.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M69,82 L79,82 Q82,82 82,79 L82,69"
+        android:strokeWidth="5.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Barcode Bars -->
+    <path android:fillColor="#FFFFFF" android:pathData="M35,38h4.5v32h-4.5z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M43,38h2.5v32h-2.5z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M49,38h6v32h-6z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M58.5,38h2.5v32h-2.5z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M64.5,38h7v32h-7z" />
+
+    <!-- Scan Line -->
+    <path
+        android:fillColor="#8EB69B"
+        android:pathData="M22,52 L86,52 Q88,52 88,54 Q88,56 86,56 L22,56 Q20,56 20,54 Q20,52 22,52 Z" />
+</vector>

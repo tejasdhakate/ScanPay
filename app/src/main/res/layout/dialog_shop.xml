@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="10dp"
+        android:text="These details will be printed on every bill."
+        android:textColor="@color/text_muted"
+        android:textSize="12sp" />
+
+    <EditText
+        android:id="@+id/etShopName"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="Business / Shop Name *"
+        android:inputType="textCapWords"
+        android:singleLine="true" />
+
+    <EditText
+        android:id="@+id/etShopMobile"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:hint="Mobile Number *"
+        android:inputType="phone"
+        android:maxLength="15"
+        android:singleLine="true" />
+
+    <EditText
+        android:id="@+id/etShopAddress"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:hint="Shop Address (Optional)"
+        android:inputType="textMultiLine|textCapSentences"
+        android:minLines="2" />
+
+    <EditText
+        android:id="@+id/etShopWebsite"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:hint="Website (Optional, e.g. myshop.com)"
+        android:inputType="textUri"
+        android:singleLine="true" />
+</LinearLayout>

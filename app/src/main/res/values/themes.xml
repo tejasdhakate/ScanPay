@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.QuickScanPOS" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/primary</item>
+        <item name="colorOnPrimary">@color/white</item>
+        <item name="colorSecondary">@color/sage_green</item>
+        <item name="colorOnSecondary">@color/deepest_pine</item>
+        <item name="android:colorBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/deepest_pine</item>
+    </style>
+
+    <style name="Theme.ScanPay.Splash" parent="Theme.Material3.Light.NoActionBar">
+        <item name="android:windowBackground">@color/deepest_pine</item>
+        <item name="android:statusBarColor">@color/deepest_pine</item>
+        <item name="android:navigationBarColor">@color/deepest_pine</item>
+    </style>
+</resources>

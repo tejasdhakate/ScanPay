@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Forest Green Palette -->
+    <color name="deepest_pine">#051F20</color>
+    <color name="dark_forest">#0B2B26</color>
+    <color name="deep_spruce">#163832</color>
+    <color name="forest_green">#235347</color>
+    <color name="sage_green">#8EB69B</color>
+    <color name="soft_mint">#DAF1DE</color>
+
+    <!-- App Semantic Tokens -->
+    <color name="primary">#163832</color>
+    <color name="primary_dark">#0B2B26</color>
+    <color name="success">#235347</color>
+    <color name="danger">#B91C1C</color>
+    <color name="bg">#DAF1DE</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surface_alt">#EDF7EF</color>
+    <color name="border">#8EB69B</color>
+    <color name="text_primary">#051F20</color>
+    <color name="text_muted">#235347</color>
+    <color name="white">#FFFFFF</color>
+</resources>
