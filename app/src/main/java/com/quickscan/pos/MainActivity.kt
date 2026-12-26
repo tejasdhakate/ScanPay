@@ -100,7 +100,16 @@ class MainActivity : AppCompatActivity() {
 
         cartAdapter = CartAdapter(
             cart,
-            onInc = { it.qty++; refreshCart() },
+            onInc = { item ->
+                val prod = products.find { it.barcode == item.barcode }
+                val maxStock = prod?.stock ?: Int.MAX_VALUE
+                if (item.qty >= maxStock) {
+                    toast("Only $maxStock left in stock for ${item.name}")
+                } else {
+                    item.qty++
+                    refreshCart()
+                }
+            },
             onDec = {
                 it.qty--
                 if (it.qty <= 0) cart.remove(it)
@@ -184,19 +193,32 @@ class MainActivity : AppCompatActivity() {
         val product = products.find { it.barcode == code }
         beep()
         if (product != null) {
-            addToCart(product)
-            toast("Added: ${product.name}")
+            if (addToCart(product)) {
+                toast("Added: ${product.name}")
+            }
         } else {
             toast("New barcode: $code")
             showProductDialog(null, prefillBarcode = code, addToCartAfter = true)
         }
     }
 
-    private fun addToCart(p: Product) {
+    private fun addToCart(p: Product): Boolean {
+        if (p.stock <= 0) {
+            toast("Out of stock: ${p.name}")
+            return false
+        }
         val existing = cart.find { it.barcode == p.barcode }
-        if (existing != null) existing.qty++
-        else cart.add(CartItem(p.barcode, p.name, p.price, p.gst, 1))
+        if (existing != null) {
+            if (existing.qty >= p.stock) {
+                toast("Only ${p.stock} left in stock for ${p.name}")
+                return false
+            }
+            existing.qty++
+        } else {
+            cart.add(CartItem(p.barcode, p.name, p.price, p.gst, 1))
+        }
         refreshCart()
+        return true
     }
 
     private fun calculateTotals(): Triple<Double, Double, Double> {
@@ -255,6 +277,15 @@ class MainActivity : AppCompatActivity() {
         }
         if (cart.isEmpty()) {
             toast("Cart is empty")
+            return
+        }
+        val outOfStockItem = cart.firstOrNull { ci ->
+            val p = products.find { it.barcode == ci.barcode }
+            p != null && ci.qty > p.stock
+        }
+        if (outOfStockItem != null) {
+            val available = products.find { it.barcode == outOfStockItem.barcode }?.stock ?: 0
+            toast("Only $available left in stock for ${outOfStockItem.name}")
             return
         }
         val (sub, tax, grand) = calculateTotals()
@@ -397,16 +428,38 @@ class MainActivity : AppCompatActivity() {
 
     private fun showReceiptDialog(bill: Bill) {
         val dt = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date(bill.timestamp))
-        val webView = WebView(this)
-        webView.settings.builtInZoomControls = false
-        webView.loadDataWithBaseURL(null, buildInvoiceHtml(bill, dt), "text/html", "UTF-8", null)
+        val html = buildInvoiceHtml(bill, dt)
 
-        AlertDialog.Builder(this)
+        val dialogHeight = (resources.displayMetrics.heightPixels * 0.62).toInt()
+        val container = android.widget.FrameLayout(this)
+        val webView = WebView(this).apply {
+            setBackgroundColor(android.graphics.Color.WHITE)
+            settings.builtInZoomControls = false
+            settings.loadWithOverviewMode = true
+            settings.useWideViewPort = true
+            isVerticalScrollBarEnabled = true
+            loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+        }
+        container.addView(
+            webView,
+            android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                dialogHeight
+            )
+        )
+
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Invoice #${bill.billNo}")
-            .setView(webView)
+            .setView(container)
             .setPositiveButton("Print / PDF") { _, _ -> printReceipt(bill, dt) }
             .setNegativeButton("Close", null)
-            .show()
+            .create()
+
+        dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.94).toInt(),
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        )
     }
 
     private fun buildInvoiceHtml(bill: Bill, dt: String): String {
