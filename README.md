@@ -6,9 +6,9 @@ Offline-first Android barcode billing & POS app with Firebase cloud sync, dynami
 
 ## Screenshots
 
-| Splash Screen | Billing POS | Tax Invoice |
-| :---: | :---: | :---: |
-| <img src="screenshots/splash.jpg" width="240" alt="ScanPay Splash Screen" /> | <img src="screenshots/billing.jpg" width="240" alt="ScanPay Billing POS" /> | <img src="screenshots/invoice.jpg" width="240" alt="ScanPay Tax Invoice" /> |
+| Live Splash Screen | Live Shop Profile & QR | Billing POS | Tax Invoice |
+| :---: | :---: | :---: | :---: |
+| <img src="screenshots/live_splash.png" width="200" alt="ScanPay Live Splash" /> | <img src="screenshots/live_home.png" width="200" alt="ScanPay Shop Profile & QR" /> | <img src="screenshots/billing.jpg" width="200" alt="ScanPay Billing POS" /> | <img src="screenshots/invoice.jpg" width="200" alt="ScanPay Tax Invoice" /> |
 
 ## Features
 - **Firebase Auth & Google Sign-In:** Secure Shop Owner login via Email/Password or full-color **Continue with Google**
