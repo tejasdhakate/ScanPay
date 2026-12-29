@@ -43,10 +43,12 @@
             android:id="@+id/btnShopDetails"
             android:layout_width="38dp"
             android:layout_height="38dp"
-            android:layout_marginStart="6dp"
+            android:layout_marginStart="8dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Shop Details"
-            android:src="@android:drawable/ic_menu_manage"
+            android:contentDescription="Shop Profile"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_profile_settings"
             app:tint="@color/white" />
     </LinearLayout>
 
@@ -71,7 +73,7 @@
             <FrameLayout
                 android:id="@+id/scannerContainer"
                 android:layout_width="match_parent"
-                android:layout_height="185dp"
+                android:layout_height="230dp"
                 android:background="@color/deepest_pine">
 
                 <androidx.camera.view.PreviewView

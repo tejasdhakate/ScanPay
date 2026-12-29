@@ -10,7 +10,9 @@ import android.print.PrintAttributes
 import android.print.PrintManager
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.Size
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.webkit.WebView
@@ -22,16 +24,27 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.quickscan.pos.databinding.ActivityMainBinding
+import com.quickscan.pos.databinding.DialogPaymentBinding
 import com.quickscan.pos.databinding.DialogProductBinding
 import com.quickscan.pos.databinding.DialogShopBinding
+import com.quickscan.pos.databinding.DialogThermalPrintBinding
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -57,10 +70,166 @@ class MainActivity : AppCompatActivity() {
     private var cameraExecutor: ExecutorService? = null
     private var cameraProvider: ProcessCameraProvider? = null
     private var isScanning = false
+    private var isProductDialogOpen = false
+    private var pendingCode = ""
+    private var pendingCodeHits = 0
     private var lastCode = ""
+    private var lastMatchedCode = ""
+    private var lastCodeGoneAt = 0L
     private var lastScanTime = 0L
     private var toneGen: ToneGenerator? = null
     private var printWebView: WebView? = null
+    private var activeProfileQrPreview: android.widget.ImageView? = null
+    private var activeProfileQrStatus: android.widget.TextView? = null
+    private var activeProfileRemoveQrBtn: android.view.View? = null
+
+    private val qrPickerLauncher =
+        registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) {
+                try {
+                    val rawBmp = contentResolver.openInputStream(uri)?.use { input ->
+                        android.graphics.BitmapFactory.decodeStream(input)
+                    }
+                    if (rawBmp == null) {
+                        toast("Could not read image")
+                        return@registerForActivityResult
+                    }
+                    autoCropAndSaveQr(rawBmp) { saved ->
+                        activeProfileQrPreview?.let {
+                            refreshProfileQrUi(it, activeProfileQrStatus, activeProfileRemoveQrBtn)
+                        }
+                        toast(if (saved) "QR detected, cropped & saved!" else "QR uploaded!")
+                    }
+                } catch (e: Exception) {
+                    toast("Failed to save QR: ${e.message}")
+                }
+            }
+        }
+
+    private fun getUpiQrFile(): java.io.File = java.io.File(filesDir, "upi_qr.png")
+
+    private fun cropBitmapToSquare(src: android.graphics.Bitmap, rect: android.graphics.Rect): android.graphics.Bitmap {
+        val qrW = rect.width().coerceAtLeast(1)
+        val qrH = rect.height().coerceAtLeast(1)
+        val side = maxOf(qrW, qrH)
+        val pad = (side * 0.10f).toInt().coerceAtLeast(12)
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        val half = side / 2 + pad
+
+        val left = (cx - half).coerceAtLeast(0)
+        val top = (cy - half).coerceAtLeast(0)
+        val right = (cx + half).coerceAtMost(src.width)
+        val bottom = (cy + half).coerceAtMost(src.height)
+        val cropW = (right - left).coerceAtLeast(1)
+        val cropH = (bottom - top).coerceAtLeast(1)
+
+        val cropped = android.graphics.Bitmap.createBitmap(src, left, top, cropW, cropH)
+        val outSize = maxOf(cropW, cropH).coerceIn(320, 900)
+        val out = android.graphics.Bitmap.createBitmap(outSize, outSize, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        canvas.drawColor(android.graphics.Color.WHITE)
+
+        val scale = outSize.toFloat() / maxOf(cropW, cropH)
+        val dstW = cropW * scale
+        val dstH = cropH * scale
+        val dx = (outSize - dstW) / 2f
+        val dy = (outSize - dstH) / 2f
+        val dst = android.graphics.RectF(dx, dy, dx + dstW, dy + dstH)
+        val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(cropped, null, dst, paint)
+        return out
+    }
+
+    private fun buildDynamicUpiUri(baseUri: String, amount: Double, billNo: Int): String {
+        val parsed = android.net.Uri.parse(baseUri)
+        val builder = parsed.buildUpon().clearQuery()
+        for (key in parsed.queryParameterNames) {
+            if (key.equals("am", true) || key.equals("cu", true) || key.equals("tn", true)) continue
+            parsed.getQueryParameter(key)?.let { builder.appendQueryParameter(key, it) }
+        }
+        builder.appendQueryParameter("am", String.format(Locale.US, "%.2f", amount))
+        builder.appendQueryParameter("cu", "INR")
+        builder.appendQueryParameter("tn", "Bill #$billNo")
+        return builder.build().toString()
+    }
+
+    private fun generateRealQrBitmap(content: String, sizePx: Int = 600): android.graphics.Bitmap {
+        val hints = hashMapOf<EncodeHintType, Any>(
+            EncodeHintType.MARGIN to 2,
+            EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M
+        )
+        val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
+        val w = matrix.width
+        val h = matrix.height
+        val pixels = IntArray(w * h)
+        val dark = android.graphics.Color.parseColor("#051F20")
+        val light = android.graphics.Color.WHITE
+        for (y in 0 until h) {
+            val offset = y * w
+            for (x in 0 until w) {
+                pixels[offset + x] = if (matrix.get(x, y)) dark else light
+            }
+        }
+        return android.graphics.Bitmap.createBitmap(pixels, w, h, android.graphics.Bitmap.Config.ARGB_8888)
+    }
+
+    private fun autoCropAndSaveQr(src: android.graphics.Bitmap, onDone: (Boolean) -> Unit) {
+        val options = BarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .build()
+        val scanner = BarcodeScanning.getClient(options)
+        val image = InputImage.fromBitmap(src, 0)
+        scanner.process(image)
+            .addOnSuccessListener { barcodes ->
+                val qr = barcodes.firstOrNull()
+                val raw = qr?.rawValue?.trim()
+                if (!raw.isNullOrEmpty() && raw.startsWith("upi://", ignoreCase = true)) {
+                    storage.saveUpiBaseUri(raw)
+                }
+                val box = qr?.boundingBox
+                val finalBmp = if (box != null) cropBitmapToSquare(src, box) else src
+                saveBitmapToFile(finalBmp, getUpiQrFile())
+                runOnUiThread { onDone(box != null || !raw.isNullOrEmpty()) }
+            }
+            .addOnFailureListener {
+                saveBitmapToFile(src, getUpiQrFile())
+                runOnUiThread { onDone(false) }
+            }
+    }
+
+    private fun saveBitmapToFile(bmp: android.graphics.Bitmap, file: java.io.File) {
+        file.outputStream().use { out ->
+            bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+        }
+    }
+
+    private fun loadUploadedQrBitmap(): android.graphics.Bitmap? {
+        val f = getUpiQrFile()
+        if (!f.exists() || f.length() == 0L) return null
+        return try {
+            android.graphics.BitmapFactory.decodeFile(f.absolutePath)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun refreshProfileQrUi(
+        preview: android.widget.ImageView,
+        status: android.widget.TextView?,
+        removeBtn: android.view.View?
+    ) {
+        val custom = loadUploadedQrBitmap()
+        if (custom != null) {
+            preview.setImageBitmap(custom)
+            status?.text = "Custom UPI QR active (auto-aligned & cropped)."
+            removeBtn?.visibility = View.VISIBLE
+        } else {
+            preview.setImageBitmap(createDummyQrBitmap("upi://pay?pa=scanpay@upi&demo=1", 260))
+            status?.text = "Using demo QR — upload any PhonePe / GPay / Paytm QR."
+            removeBtn?.visibility = View.GONE
+        }
+    }
 
     private val cameraPermLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -189,8 +358,25 @@ class MainActivity : AppCompatActivity() {
         onBarcodeScanned(code)
     }
 
+    private fun findProductByBarcode(scanned: String): Product? {
+        val clean = scanned.trim()
+        val noLeadingZeros = clean.trimStart('0')
+        val digitsOnly = clean.filter { it.isDigit() }
+        val digitsNoZeros = digitsOnly.trimStart('0')
+        return products.find { p ->
+            val pb = p.barcode.trim()
+            val pbNoZeros = pb.trimStart('0')
+            pb == clean ||
+                (noLeadingZeros.isNotEmpty() && pbNoZeros == noLeadingZeros) ||
+                (digitsNoZeros.length >= 8 && pbNoZeros == digitsNoZeros) ||
+                (digitsOnly.length == 13 && pb.length == 12 && digitsOnly.startsWith(pb)) ||
+                (digitsOnly.length == 13 && pb.length == 12 && digitsOnly.endsWith(pb))
+        }
+    }
+
     private fun onBarcodeScanned(code: String) {
-        val product = products.find { it.barcode == code }
+        if (isProductDialogOpen) return
+        val product = findProductByBarcode(code)
         beep()
         if (product != null) {
             if (addToCart(product)) {
@@ -297,17 +483,30 @@ class MainActivity : AppCompatActivity() {
         }
 
         val bill = Bill(
-            billNo = nextBillNo++,
+            billNo = nextBillNo,
             timestamp = System.currentTimeMillis(),
             paymentMode = mode,
             items = cart.map { it.copy() },
             subtotal = sub,
             discount = discount,
             tax = tax,
-            grandTotal = grand
+            grandTotal = grand,
+            paymentStatus = if (mode == "Cash") "PENDING" else "PAID"
         )
 
-        cart.forEach { ci ->
+        if (mode == "Cash") {
+            // Cash: create bill first (PENDING), collect payment after
+            finalizeBill(bill)
+            showReceiptDialog(bill)
+        } else {
+            // UPI / Card: show payment dialog first, then thermal printer animation on Payment Done
+            showPaymentDialog(bill, isUpi = (mode == "UPI"))
+        }
+    }
+
+    private fun finalizeBill(bill: Bill) {
+        nextBillNo = maxOf(nextBillNo + 1, bill.billNo + 1)
+        bill.items.forEach { ci ->
             products.find { it.barcode == ci.barcode }?.let { p ->
                 p.stock = (p.stock - ci.qty).coerceAtLeast(0)
             }
@@ -319,7 +518,168 @@ class MainActivity : AppCompatActivity() {
         cart.clear()
         b.etDiscount.setText("")
         refreshAll()
-        showReceiptDialog(bill)
+    }
+
+    private fun createDummyQrBitmap(seedText: String, sizePx: Int = 520): android.graphics.Bitmap =
+        try {
+            generateRealQrBitmap(seedText, sizePx)
+        } catch (_: Exception) {
+            android.graphics.Bitmap.createBitmap(sizePx, sizePx, android.graphics.Bitmap.Config.ARGB_8888)
+        }
+
+    private fun showPaymentDialog(bill: Bill, isUpi: Boolean) {
+        val db = DialogPaymentBinding.inflate(LayoutInflater.from(this))
+        val amtText = String.format(Locale.US, "₹%.2f", bill.grandTotal)
+        db.tvPayShop.text = shopDetails.name.ifBlank { "ScanPay Store" }
+        db.tvPayAmount.text = amtText
+
+        if (isUpi) {
+            val uploadedQr = loadUploadedQrBitmap()
+            val baseUpiUri = storage.loadUpiBaseUri()
+            db.tvPayHeader.text = "Scan & Pay (UPI)"
+            db.qrContainer.visibility = View.VISIBLE
+            db.cardContainer.visibility = View.GONE
+
+            if (baseUpiUri.isNotBlank()) {
+                val dynamicUri = buildDynamicUpiUri(baseUpiUri, bill.grandTotal, bill.billNo)
+                db.ivDummyQr.setImageBitmap(generateRealQrBitmap(dynamicUri, 600))
+                db.tvPaySubtitle.text = String.format(
+                    Locale.US,
+                    "Auto-amount ₹%.2f  •  Scan with any UPI app",
+                    bill.grandTotal
+                )
+            } else if (uploadedQr != null) {
+                db.ivDummyQr.setImageBitmap(uploadedQr)
+                db.tvPaySubtitle.text = "Status: WAITING FOR PAYMENT  •  Bill #${bill.billNo}"
+                // Extract UPI URI from existing uploaded QR & immediately regenerate with exact cart amount!
+                autoCropAndSaveQr(uploadedQr) {
+                    val newBase = storage.loadUpiBaseUri()
+                    if (newBase.isNotBlank()) {
+                        val dynamicUri = buildDynamicUpiUri(newBase, bill.grandTotal, bill.billNo)
+                        runOnUiThread {
+                            db.ivDummyQr.setImageBitmap(generateRealQrBitmap(dynamicUri, 600))
+                            db.tvPaySubtitle.text = String.format(
+                                Locale.US,
+                                "Auto-amount ₹%.2f  •  Scan with any UPI app",
+                                bill.grandTotal
+                            )
+                        }
+                    } else {
+                        val refined = loadUploadedQrBitmap()
+                        if (refined != null) runOnUiThread { db.ivDummyQr.setImageBitmap(refined) }
+                    }
+                }
+            } else {
+                val demoUri = buildDynamicUpiUri(
+                    "upi://pay?pa=scanpay@upi&pn=${android.net.Uri.encode(shopDetails.name.ifBlank { "ScanPay Store" })}",
+                    bill.grandTotal,
+                    bill.billNo
+                )
+                db.ivDummyQr.setImageBitmap(generateRealQrBitmap(demoUri, 600))
+                db.tvPaySubtitle.text = String.format(
+                    Locale.US,
+                    "Demo QR (₹%.2f)  •  Upload your QR in Profile",
+                    bill.grandTotal
+                )
+            }
+        } else {
+            db.tvPayHeader.text = "Card Payment"
+            db.qrContainer.visibility = View.GONE
+            db.cardContainer.visibility = View.VISIBLE
+            db.tvPaySubtitle.text = "Status: WAITING FOR PAYMENT  •  Bill #${bill.billNo}"
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(db.root)
+            .setCancelable(false)
+            .create()
+
+        db.btnPayCancel.setOnClickListener { dialog.dismiss() }
+        db.btnPayDone.setOnClickListener {
+            dialog.dismiss()
+            finalizeBill(bill)
+            beep()
+            showThermalPrintDialog(bill)
+        }
+
+        dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.90).toInt(),
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+    }
+
+    private fun showThermalPrintDialog(bill: Bill) {
+        val dt = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date(bill.timestamp))
+        val db = DialogThermalPrintBinding.inflate(LayoutInflater.from(this))
+
+        val sb = StringBuilder()
+        val shopName = shopDetails.name.ifBlank { "SCANPAY STORE" }.uppercase(Locale.getDefault())
+        sb.append(shopName).append("\n")
+        if (shopDetails.address.isNotBlank()) sb.append(shopDetails.address).append("\n")
+        if (shopDetails.mobile.isNotBlank()) sb.append("Mob: ").append(shopDetails.mobile).append("\n")
+        if (shopDetails.website.isNotBlank()) sb.append("Web: ").append(shopDetails.website).append("\n")
+        sb.append("--------------------------------\n")
+        sb.append("Bill #${bill.billNo}  |  ${bill.paymentMode}\n")
+        sb.append("$dt\n")
+        sb.append("--------------------------------\n")
+        bill.items.forEach { item ->
+            sb.append("${item.name}\n")
+            sb.append(
+                String.format(
+                    Locale.US,
+                    "  %d x %.2f  =  Rs.%.2f\n",
+                    item.qty,
+                    item.price,
+                    item.qty * item.price
+                )
+            )
+        }
+        sb.append("--------------------------------\n")
+        sb.append(String.format(Locale.US, "Subtotal : Rs.%.2f\n", bill.subtotal))
+        if (bill.discount > 0) sb.append(String.format(Locale.US, "Discount : -Rs.%.2f\n", bill.discount))
+        sb.append(String.format(Locale.US, "GST      : Rs.%.2f\n", bill.tax))
+        sb.append("================================\n")
+        sb.append(String.format(Locale.US, "TOTAL    : Rs.%.2f\n", bill.grandTotal))
+        sb.append("STATUS   : PAID (${bill.paymentMode})\n")
+        sb.append("================================\n")
+        sb.append("  Thank you! Visit again.")
+
+        db.tvThermalText.text = sb.toString()
+        db.tvPaidBadge.text = "PAID • ${bill.paymentMode.uppercase(Locale.getDefault())}"
+        db.tvPrinterStatus.text = "PRINTING RECEIPT..."
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(db.root)
+            .setCancelable(false)
+            .create()
+
+        db.btnThermalClose.setOnClickListener { dialog.dismiss() }
+        db.btnThermalPrintPdf.setOnClickListener {
+            printReceipt(bill, dt)
+        }
+
+        // Thermal printer slide-out animation!
+        db.receiptPaper.alpha = 0.98f
+        db.receiptPaper.post {
+            val slideHeight = maxOf(db.receiptPaper.height, 900).toFloat()
+            db.receiptPaper.translationY = -slideHeight
+            db.receiptPaper.animate()
+                .translationY(0f)
+                .setDuration(1900)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.2f))
+                .withEndAction {
+                    db.tvPrinterStatus.text = "PRINTED SUCCESSFULLY"
+                    beep()
+                }
+                .start()
+        }
+
+        dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92).toInt(),
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        )
     }
 
     private fun showProductDialog(
@@ -339,7 +699,8 @@ class MainActivity : AppCompatActivity() {
             db.etProdBarcode.setText(prefillBarcode)
         }
 
-        AlertDialog.Builder(this)
+        isProductDialogOpen = true
+        val dialog = AlertDialog.Builder(this)
             .setTitle(if (existing == null) "Add Product" else "Edit Product")
             .setView(db.root)
             .setPositiveButton("Save") { _, _ ->
@@ -373,7 +734,13 @@ class MainActivity : AppCompatActivity() {
                 refreshProducts()
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .setOnDismissListener {
+                isProductDialogOpen = false
+                pendingCode = ""
+                pendingCodeHits = 0
+            }
+            .create()
+        dialog.show()
     }
 
     private fun showShopDetailsDialog(forceRequired: Boolean) {
@@ -383,17 +750,59 @@ class MainActivity : AppCompatActivity() {
         db.etShopAddress.setText(shopDetails.address)
         db.etShopWebsite.setText(shopDetails.website)
 
-        val builder = AlertDialog.Builder(this)
-            .setTitle("Shop / Business Details")
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Shop Profile & Settings")
             .setView(db.root)
             .setCancelable(!forceRequired)
             .setPositiveButton("Save", null)
+            .apply {
+                if (!forceRequired) setNegativeButton("Cancel", null)
+            }
+            .create()
 
-        if (!forceRequired) {
-            builder.setNegativeButton("Cancel", null)
+        // QR Upload UI wiring
+        activeProfileQrPreview = db.ivProfileQrPreview
+        activeProfileQrStatus = db.tvQrStatus
+        activeProfileRemoveQrBtn = db.btnRemoveQr
+        refreshProfileQrUi(db.ivProfileQrPreview, db.tvQrStatus, db.btnRemoveQr)
+
+        db.btnUploadQr.setOnClickListener {
+            qrPickerLauncher.launch("image/*")
+        }
+        db.btnRemoveQr.setOnClickListener {
+            val f = getUpiQrFile()
+            if (f.exists()) f.delete()
+            storage.saveUpiBaseUri("")
+            refreshProfileQrUi(db.ivProfileQrPreview, db.tvQrStatus, db.btnRemoveQr)
+            toast("Custom QR removed")
         }
 
-        val dialog = builder.create()
+        // Transactions quick summary
+        val paidCount = bills.count { it.paymentStatus.equals("PAID", ignoreCase = true) }
+        val pendingCount = bills.size - paidCount
+        val totalRevenue = bills.sumOf { it.grandTotal }
+        db.tvProfileTxnSummary.text = String.format(
+            Locale.US,
+            "Paid: %d  |  Pending: %d  |  Total: ₹%.2f",
+            paidCount,
+            pendingCount,
+            totalRevenue
+        )
+        db.btnViewTransactions.setOnClickListener {
+            if (!shopDetails.isComplete()) {
+                toast("Save Shop Name & Mobile first")
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            b.bottomNav.selectedItemId = R.id.nav_bills
+        }
+
+        dialog.setOnDismissListener {
+            activeProfileQrPreview = null
+            activeProfileQrStatus = null
+            activeProfileRemoveQrBtn = null
+        }
+
         dialog.show()
 
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -448,12 +857,23 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Invoice #${bill.billNo}")
+        val isPaid = bill.paymentStatus.equals("PAID", ignoreCase = true)
+        val builder = AlertDialog.Builder(this)
+            .setTitle("Invoice #${bill.billNo}  •  ${if (isPaid) "PAID" else "PENDING"}")
             .setView(container)
             .setPositiveButton("Print / PDF") { _, _ -> printReceipt(bill, dt) }
             .setNegativeButton("Close", null)
-            .create()
+
+        if (!isPaid) {
+            builder.setNeutralButton("Mark Paid") { _, _ ->
+                bill.paymentStatus = "PAID"
+                storage.saveBills(bills, nextBillNo)
+                refreshBills()
+                toast("Bill #${bill.billNo} marked PAID")
+            }
+        }
+
+        val dialog = builder.create()
 
         dialog.show()
         dialog.window?.setLayout(
@@ -536,7 +956,7 @@ class MainActivity : AppCompatActivity() {
                 <table class='info-grid'>
                   <tr>
                     <td><b>Invoice #:</b> ${bill.billNo}</td>
-                    <td class='info-right'><b>Payment:</b> ${escapeHtml(bill.paymentMode)}</td>
+                    <td class='info-right'><b>Payment:</b> ${escapeHtml(bill.paymentMode)} (${escapeHtml(bill.paymentStatus.uppercase(Locale.getDefault()))})</td>
                   </tr>
                   <tr>
                     <td colspan='2'><b>Date:</b> $dt</td>
@@ -605,21 +1025,86 @@ class MainActivity : AppCompatActivity() {
                 val preview = Preview.Builder().build().also {
                     it.surfaceProvider = b.previewView.surfaceProvider
                 }
-                val scanner = BarcodeScanning.getClient()
+                val options = BarcodeScannerOptions.Builder()
+                    .setBarcodeFormats(
+                        Barcode.FORMAT_CODE_128,
+                        Barcode.FORMAT_EAN_13,
+                        Barcode.FORMAT_UPC_A,
+                        Barcode.FORMAT_UPC_E,
+                        Barcode.FORMAT_CODE_39,
+                        Barcode.FORMAT_QR_CODE
+                    )
+                    .build()
+                val scanner = BarcodeScanning.getClient(options)
+                val resolutionSelector = ResolutionSelector.Builder()
+                    .setResolutionStrategy(
+                        ResolutionStrategy(
+                            Size(1280, 720),
+                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                        )
+                    )
+                    .build()
+
                 val analysis = ImageAnalysis.Builder()
+                    .setResolutionSelector(resolutionSelector)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                 analysis.setAnalyzer(cameraExecutor!!) { proxy ->
                     val mediaImage = proxy.image
-                    if (mediaImage != null) {
+                    if (mediaImage != null && !isProductDialogOpen) {
                         val image = InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees)
                         scanner.process(image)
                             .addOnSuccessListener { barcodes ->
-                                val raw = barcodes.firstOrNull()?.rawValue?.trim()
                                 val now = System.currentTimeMillis()
-                                if (!raw.isNullOrEmpty() && (raw != lastCode || now - lastScanTime > 1500)) {
-                                    lastCode = raw
+                                val rawList = barcodes.mapNotNull { it.rawValue?.trim() }.filter { it.isNotEmpty() }
+                                if (rawList.isEmpty()) {
+                                    // Clear lastCode only after barcode has been out of frame for 2.5s
+                                    if (lastCode.isNotEmpty()) {
+                                        if (lastCodeGoneAt == 0L) lastCodeGoneAt = now
+                                        else if (now - lastCodeGoneAt > 2500) {
+                                            lastCode = ""
+                                            lastCodeGoneAt = 0L
+                                        }
+                                    }
+                                    return@addOnSuccessListener
+                                }
+
+                                // Barcode is visible in frame right now
+                                val matchedRaw = rawList.firstOrNull { findProductByBarcode(it) != null }
+                                if (matchedRaw != null) {
+                                    if (matchedRaw == lastCode || (matchedRaw == lastMatchedCode && now - lastScanTime < 2800)) {
+                                        // Same barcode held in front of camera or briefly re-focused — ignore duplicate!
+                                        lastCodeGoneAt = 0L
+                                        return@addOnSuccessListener
+                                    }
+                                    lastCode = matchedRaw
+                                    lastMatchedCode = matchedRaw
+                                    lastCodeGoneAt = 0L
                                     lastScanTime = now
+                                    pendingCode = ""
+                                    pendingCodeHits = 0
+                                    runOnUiThread { onBarcodeScanned(matchedRaw) }
+                                    return@addOnSuccessListener
+                                }
+
+                                // For unknown barcodes, require 3 identical reads & don't repeat while held
+                                val raw = rawList.first()
+                                if (raw.length < 8) return@addOnSuccessListener
+                                if (raw == lastCode) {
+                                    lastCodeGoneAt = 0L
+                                    return@addOnSuccessListener
+                                }
+                                if (raw == pendingCode) {
+                                    pendingCodeHits++
+                                } else {
+                                    pendingCode = raw
+                                    pendingCodeHits = 1
+                                }
+                                if (pendingCodeHits >= 3) {
+                                    lastCode = raw
+                                    lastCodeGoneAt = 0L
+                                    lastScanTime = now
+                                    pendingCodeHits = 0
                                     runOnUiThread { onBarcodeScanned(raw) }
                                 }
                             }
@@ -630,12 +1115,28 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 cameraProvider?.unbindAll()
-                cameraProvider?.bindToLifecycle(
+                val camera = cameraProvider?.bindToLifecycle(
                     this,
                     CameraSelector.DEFAULT_BACK_CAMERA,
                     preview,
                     analysis
                 )
+                // Continuous center focus + tap-to-focus for sharp barcode bars
+                b.previewView.post {
+                    val factory = b.previewView.meteringPointFactory
+                    val centerPoint = factory.createPoint(b.previewView.width / 2f, b.previewView.height / 2f)
+                    val action = FocusMeteringAction.Builder(centerPoint).build()
+                    camera?.cameraControl?.startFocusAndMetering(action)
+                }
+                b.previewView.setOnTouchListener { _, event ->
+                    if (event.action == MotionEvent.ACTION_UP) {
+                        val point = b.previewView.meteringPointFactory.createPoint(event.x, event.y)
+                        camera?.cameraControl?.startFocusAndMetering(
+                            FocusMeteringAction.Builder(point).build()
+                        )
+                    }
+                    true
+                }
                 isScanning = true
                 b.previewView.visibility = View.VISIBLE
                 b.scannerPlaceholder.visibility = View.GONE

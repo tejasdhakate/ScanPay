@@ -34,5 +34,6 @@ data class Bill(
     val subtotal: Double,
     val discount: Double,
     val tax: Double,
-    val grandTotal: Double
+    val grandTotal: Double,
+    var paymentStatus: String = "PAID"
 )

@@ -76,7 +76,8 @@ class Storage(context: Context) {
                         subtotal = o.getDouble("subtotal"),
                         discount = o.getDouble("discount"),
                         tax = o.getDouble("tax"),
-                        grandTotal = o.getDouble("grandTotal")
+                        grandTotal = o.getDouble("grandTotal"),
+                        paymentStatus = o.optString("paymentStatus", "PAID")
                     )
                 )
             }
@@ -108,6 +109,7 @@ class Storage(context: Context) {
                 put("discount", b.discount)
                 put("tax", b.tax)
                 put("grandTotal", b.grandTotal)
+                put("paymentStatus", b.paymentStatus)
             })
         }
         prefs.edit()
@@ -117,6 +119,12 @@ class Storage(context: Context) {
     }
 
     fun getNextBillNo(): Int = prefs.getInt("nextBillNo", 1001)
+
+    fun loadUpiBaseUri(): String = prefs.getString("upi_base_uri", "") ?: ""
+
+    fun saveUpiBaseUri(uri: String) {
+        prefs.edit().putString("upi_base_uri", uri.trim()).apply()
+    }
 
     fun loadShopDetails(): ShopDetails = ShopDetails(
         name = prefs.getString("shop_name", "") ?: "",

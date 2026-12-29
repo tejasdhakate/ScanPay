@@ -49,4 +49,7 @@ dependencies {
 
     // ML Kit Barcode Scanning (offline on-device model)
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+
+    // ZXing Core for generating real dynamic-amount UPI QR codes
+    implementation("com.google.zxing:core:3.5.3")
 }

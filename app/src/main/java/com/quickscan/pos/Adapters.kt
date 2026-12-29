@@ -117,9 +117,19 @@ class BillAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) {
         val bill = items[position]
         val qtyCount = bill.items.sumOf { it.qty }
+        val isPaid = bill.paymentStatus.equals("PAID", ignoreCase = true)
         holder.b.tvBillTitle.text = "Bill #${bill.billNo}  •  ${bill.paymentMode}"
         holder.b.tvBillDate.text = "${sdf.format(Date(bill.timestamp))}  •  $qtyCount items"
         holder.b.tvBillAmount.text = money(bill.grandTotal)
+        holder.b.tvBillStatus.text = if (isPaid) "PAID" else "PENDING"
+        holder.b.tvBillStatus.setBackgroundColor(
+            if (isPaid) android.graphics.Color.parseColor("#DAF1DE")
+            else android.graphics.Color.parseColor("#FEF3C7")
+        )
+        holder.b.tvBillStatus.setTextColor(
+            if (isPaid) android.graphics.Color.parseColor("#051F20")
+            else android.graphics.Color.parseColor("#92400E")
+        )
         holder.b.root.setOnClickListener { onClick(bill) }
     }
 
