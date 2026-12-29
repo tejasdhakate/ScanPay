@@ -1,22 +1,29 @@
 # ScanPay
 
-Offline-first Android barcode billing & POS app with Firebase cloud sync, dynamic-amount UPI QR payments, GST invoicing, and real-time inventory control.
+Offline-first Android barcode billing & POS app with Firebase Auth (Email + Google Sign-In), Cloud Firestore sync, dynamic-amount UPI QR payments, GST invoicing, and inventory management.
 
 **Latest Release:** [Download ScanPay v1.2.0 APK](https://github.com/tejasdhakate/ScanPay/releases/download/v1.2.0/ScanPay-v1.2.0.apk)
 
-## Screenshots
+## Screenshots (5 Pages)
 
-| Live Splash Screen | Live Shop Profile & QR | Billing POS | Tax Invoice |
-| :---: | :---: | :---: | :---: |
-| <img src="screenshots/live_splash.png" width="200" alt="ScanPay Live Splash" /> | <img src="screenshots/live_home.png" width="200" alt="ScanPay Shop Profile & QR" /> | <img src="screenshots/billing.jpg" width="200" alt="ScanPay Billing POS" /> | <img src="screenshots/invoice.jpg" width="200" alt="ScanPay Tax Invoice" /> |
+| 1. Splash Screen | 2. Billing POS | 3. Shop Profile & QR | 4. UPI Payment | 5. Tax Invoice |
+| :---: | :---: | :---: | :---: | :---: |
+| <img src="screenshots/01_splash.png" width="165" alt="Splash Screen" /> | <img src="screenshots/02_billing.jpg" width="165" alt="Billing POS" /> | <img src="screenshots/03_profile_qr.png" width="165" alt="Shop Profile & QR" /> | <img src="screenshots/05_upi_payment.jpg" width="165" alt="UPI Payment" /> | <img src="screenshots/04_invoice.jpg" width="165" alt="Tax Invoice" /> |
 
-## Features
-- **Firebase Auth & Google Sign-In:** Secure Shop Owner login via Email/Password or full-color **Continue with Google**
-- **Cloud Firestore Auto-Sync:** Automatic cloud backup & restore for Shop Profile, Products, Bills, and UPI payment URI
-- **Fast Barcode Scanning:** Offline CameraX + ML Kit scanner with HD `1280×720` analysis, tap-to-focus, instant product matching, anti-duplicate lock, beep sound, and manual/USB input
-- **Dynamic-Amount UPI QR:** Upload any PhonePe, GPay, Paytm, BharatPe, or BHIM QR — automatically cropped, centered, and regenerated with the **exact cart total** pre-filled
-- **Card, UPI & Cash Flows:** `UPI` / `Card` show payment dialog with `WAITING FOR PAYMENT` → **Payment Done** → realistic **Thermal Printer slide-out receipt animation**; `Cash` creates a `PENDING` bill with one-tap **Mark Paid**
-- **Shop Profile & Tax Invoice:** Mandatory Shop Name & Mobile Number; optional Address & Website printed automatically on a clean printable/PDF Tax Invoice
-- **Inventory & Low-Stock Alerts:** Product CRUD with stock enforcement (prevents exceeding available stock) plus `LOW` (≤5) and `OUT OF STOCK` visual alerts
-- **Reports & Backup:** Daily sales stats, `PAID`/`PENDING` transaction badges, one-tap **CSV / Excel Sales & GST Report** export, and **JSON Backup**
-- **Modern Design:** Animated splash screen with sweeping laser beam, adaptive homescreen icon, custom vector icons, and Forest Green palette (`#051F20`, `#0B2B26`, `#163832`, `#235347`, `#8EB69B`, `#DAF1DE`)
+## What's New (v1.2.0 Update)
+- **Firebase Auth & Google Sign-In:** Secure Shop Owner login with Email/Password and full-color **Continue with Google** (with official Google `G` logo); guest skip button removed
+- **Cloud Firestore Auto-Sync:** Automatic backup & restore of Shop Profile, Products, Bills, Next Bill #, and UPI URI (`google-services.json` safely gitignored)
+- **Dynamic-Amount UPI QR:** Auto-crops any uploaded QR (PhonePe, GPay, Paytm, BharatPe, BHIM) via ML Kit and generates a real ZXing QR pre-filled with the **exact cart total**
+- **Thermal Printer Animation:** Slide-out thermal receipt animation for UPI/Card payments after tapping **Payment Done**
+- **Payment Status Flow:** Clear `PAID` / `PENDING` badges in Bills tab; Cash bills start `PENDING` with one-tap **Mark Paid**
+- **Scanner Accuracy Upgrades:** HD `1280×720` analysis, tap-to-focus, instant match for saved products, and anti-duplicate lock (2.5s out-of-frame + 2.8s cooldown)
+- **Low-Stock Alerts & Reports:** `LOW` (≤5) / `OUT OF STOCK` badges, one-tap **CSV / Excel Sales & GST Report**, and **JSON Backup**
+- **UI Polish:** Animated splash screen with sweeping laser beam, modern vector icons, and adaptive homescreen icon
+
+## Core Features
+- Offline barcode scanning (CameraX + ML Kit) + manual/USB barcode input
+- Mandatory Shop Name & Mobile Number; optional Address & Website printed automatically on bills
+- Stock limit enforcement during scan, quick-tap, `+` qty, and checkout
+- GST toggle, flat discount (₹), and payment modes (`Cash`, `UPI`, `Card`)
+- Printable/PDF Tax Invoice via Android `PrintManager`
+- Forest Green palette (`#051F20`, `#0B2B26`, `#163832`, `#235347`, `#8EB69B`, `#DAF1DE`)
