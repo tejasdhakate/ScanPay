@@ -134,6 +134,11 @@
                     android:text="Continue with Google"
                     android:textColor="@color/deepest_pine"
                     android:textSize="13.5sp"
+                    app:icon="@drawable/ic_google_g"
+                    app:iconGravity="textStart"
+                    app:iconPadding="10dp"
+                    app:iconSize="20dp"
+                    app:iconTint="@null"
                     app:strokeColor="@color/border" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
