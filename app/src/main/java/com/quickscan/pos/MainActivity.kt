@@ -253,6 +253,22 @@ class MainActivity : AppCompatActivity() {
         setupListeners()
         refreshAll()
 
+        // Auto-sync cloud backup when logged in with Firebase
+        AuthManager(this).currentUid()?.let { uid ->
+            CloudSync.pull(uid, storage) { applied ->
+                if (applied) {
+                    runOnUiThread {
+                        products = storage.loadProducts()
+                        bills = storage.loadBills()
+                        nextBillNo = storage.getNextBillNo()
+                        shopDetails = storage.loadShopDetails()
+                        refreshAll()
+                        toast("Cloud data synced")
+                    }
+                }
+            }
+        }
+
         if (!shopDetails.isComplete()) {
             showShopDetailsDialog(forceRequired = true)
         }
@@ -295,6 +311,7 @@ class MainActivity : AppCompatActivity() {
             onDelete = { p ->
                 products.removeAll { it.barcode == p.barcode }
                 storage.saveProducts(products)
+                pushCloud()
                 refreshProducts()
                 toast("Deleted ${p.name}")
             }
@@ -347,6 +364,7 @@ class MainActivity : AppCompatActivity() {
         b.btnCheckout.setOnClickListener { checkout() }
 
         b.btnShopDetails.setOnClickListener { showShopDetailsDialog(forceRequired = false) }
+        b.btnExportCsv.setOnClickListener { exportBillsCsv() }
         b.btnAddProduct.setOnClickListener { showProductDialog(null) }
         b.etSearchProduct.addTextChangedListener(simpleWatcher { refreshProducts() })
     }
@@ -514,6 +532,7 @@ class MainActivity : AppCompatActivity() {
         bills.add(0, bill)
         storage.saveProducts(products)
         storage.saveBills(bills, nextBillNo)
+        pushCloud()
 
         cart.clear()
         b.etDiscount.setText("")
@@ -731,6 +750,7 @@ class MainActivity : AppCompatActivity() {
                     if (addToCartAfter) addToCart(item)
                 }
                 storage.saveProducts(products)
+                pushCloud()
                 refreshProducts()
             }
             .setNegativeButton("Cancel", null)
@@ -797,6 +817,16 @@ class MainActivity : AppCompatActivity() {
             b.bottomNav.selectedItemId = R.id.nav_bills
         }
 
+        val auth = AuthManager(this)
+        db.tvAccountEmail.text = "Account: ${auth.currentEmail().ifBlank { "Offline Mode" }}"
+        db.btnBackupData.setOnClickListener { exportBackupJson() }
+        db.btnLogout.setOnClickListener {
+            dialog.dismiss()
+            auth.logout()
+            startActivity(android.content.Intent(this, AuthActivity::class.java))
+            finish()
+        }
+
         dialog.setOnDismissListener {
             activeProfileQrPreview = null
             activeProfileQrStatus = null
@@ -824,9 +854,84 @@ class MainActivity : AppCompatActivity() {
 
             shopDetails = ShopDetails(name, mobile, address, website)
             storage.saveShopDetails(shopDetails)
+            pushCloud()
             toast("Shop details saved")
             dialog.dismiss()
         }
+    }
+
+    private fun exportBillsCsv() {
+        if (bills.isEmpty()) {
+            toast("No bills to export")
+            return
+        }
+        val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+        val sb = StringBuilder()
+        sb.append("BillNo,Date,PaymentMode,Status,ItemsCount,Subtotal,Discount,GST,GrandTotal\n")
+        for (bill in bills) {
+            val count = bill.items.sumOf { it.qty }
+            sb.append(
+                "${bill.billNo},\"${sdf.format(Date(bill.timestamp))}\",${bill.paymentMode},${bill.paymentStatus},$count," +
+                    "${String.format(Locale.US, "%.2f", bill.subtotal)}," +
+                    "${String.format(Locale.US, "%.2f", bill.discount)}," +
+                    "${String.format(Locale.US, "%.2f", bill.tax)}," +
+                    "${String.format(Locale.US, "%.2f", bill.grandTotal)}\n"
+            )
+        }
+        val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(android.content.Intent.EXTRA_SUBJECT, "ScanPay Sales & GST Report")
+            putExtra(android.content.Intent.EXTRA_TEXT, sb.toString())
+        }
+        startActivity(android.content.Intent.createChooser(share, "Share Sales Report (CSV / Excel)"))
+    }
+
+    private fun exportBackupJson() {
+        val root = org.json.JSONObject().apply {
+            put("app", "ScanPay")
+            put("version", "1.2.0")
+            put("exportedAt", System.currentTimeMillis())
+            put("shop", org.json.JSONObject().apply {
+                put("name", shopDetails.name)
+                put("mobile", shopDetails.mobile)
+                put("address", shopDetails.address)
+                put("website", shopDetails.website)
+            })
+            put("productsCount", products.size)
+            put("billsCount", bills.size)
+            put("products", org.json.JSONArray().apply {
+                products.forEach { p ->
+                    put(org.json.JSONObject().apply {
+                        put("barcode", p.barcode)
+                        put("name", p.name)
+                        put("category", p.category)
+                        put("price", p.price)
+                        put("gst", p.gst)
+                        put("stock", p.stock)
+                    })
+                }
+            })
+            put("bills", org.json.JSONArray().apply {
+                bills.forEach { bill ->
+                    put(org.json.JSONObject().apply {
+                        put("billNo", bill.billNo)
+                        put("timestamp", bill.timestamp)
+                        put("paymentMode", bill.paymentMode)
+                        put("paymentStatus", bill.paymentStatus)
+                        put("subtotal", bill.subtotal)
+                        put("discount", bill.discount)
+                        put("tax", bill.tax)
+                        put("grandTotal", bill.grandTotal)
+                    })
+                }
+            })
+        }
+        val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(android.content.Intent.EXTRA_SUBJECT, "ScanPay Backup JSON")
+            putExtra(android.content.Intent.EXTRA_TEXT, root.toString(2))
+        }
+        startActivity(android.content.Intent.createChooser(share, "Save ScanPay Backup"))
     }
 
     private fun escapeHtml(text: String): String =
@@ -1153,6 +1258,12 @@ class MainActivity : AppCompatActivity() {
         b.previewView.visibility = View.GONE
         b.scannerPlaceholder.visibility = View.VISIBLE
         b.btnStopScan.visibility = View.GONE
+    }
+
+    private fun pushCloud() {
+        AuthManager(this).currentUid()?.let { uid ->
+            CloudSync.push(uid, storage)
+        }
     }
 
     private fun beep() {

@@ -88,7 +88,19 @@ class ProductAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) {
         val p = items[position]
         holder.b.tvProdName.text = p.name
-        holder.b.tvProdMeta.text = "${p.barcode}  •  GST ${p.gst}%  •  Stock: ${p.stock}"
+        val stockText = when {
+            p.stock <= 0 -> "OUT OF STOCK"
+            p.stock <= 5 -> "LOW: ${p.stock}"
+            else -> "Stock: ${p.stock}"
+        }
+        holder.b.tvProdMeta.text = "${p.barcode}  •  GST ${p.gst}%  •  $stockText"
+        holder.b.tvProdMeta.setTextColor(
+            when {
+                p.stock <= 0 -> android.graphics.Color.parseColor("#B91C1C")
+                p.stock <= 5 -> android.graphics.Color.parseColor("#B45309")
+                else -> android.graphics.Color.parseColor("#235347")
+            }
+        )
         holder.b.tvProdPrice.text = money(p.price)
         holder.b.btnEdit.setOnClickListener { onEdit(p) }
         holder.b.btnDelete.setOnClickListener { onDelete(p) }

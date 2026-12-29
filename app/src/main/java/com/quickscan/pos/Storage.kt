@@ -120,6 +120,21 @@ class Storage(context: Context) {
 
     fun getNextBillNo(): Int = prefs.getInt("nextBillNo", 1001)
 
+    fun getRawProductsJson(): String = prefs.getString("products", "[]") ?: "[]"
+
+    fun setRawProductsJson(json: String) {
+        prefs.edit().putString("products", json).apply()
+    }
+
+    fun getRawBillsJson(): String = prefs.getString("bills", "[]") ?: "[]"
+
+    fun setRawBillsJson(json: String, nextBillNo: Int) {
+        prefs.edit()
+            .putString("bills", json)
+            .putInt("nextBillNo", nextBillNo)
+            .apply()
+    }
+
     fun loadUpiBaseUri(): String = prefs.getString("upi_base_uri", "") ?: ""
 
     fun saveUpiBaseUri(uri: String) {

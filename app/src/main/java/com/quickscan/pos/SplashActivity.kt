@@ -108,9 +108,10 @@ class SplashActivity : AppCompatActivity() {
             .setInterpolator(AccelerateDecelerateInterpolator())
             .start()
 
-        // Navigate smoothly to MainActivity
+        // Navigate smoothly to AuthActivity (auto-opens MainActivity if already logged in)
         Handler(Looper.getMainLooper()).postDelayed({
-            startActivity(Intent(this, MainActivity::class.java))
+            val next = if (AuthManager(this).isLoggedIn()) MainActivity::class.java else AuthActivity::class.java
+            startActivity(Intent(this, next))
             @Suppress("DEPRECATION")
             overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
             finish()

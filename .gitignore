@@ -10,3 +10,5 @@ captures/
 .cxx/
 *.keystore
 *.jks
+app/google-services.json
+google-services.json
